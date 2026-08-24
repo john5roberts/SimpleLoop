@@ -1,0 +1,2166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>SimpleLoop</title>
+
+  <style>
+    :root {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color-scheme: dark;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #111;
+      color: #fff;
+    }
+
+    .app {
+      width: min(92vw, 520px);
+      margin: 0 auto;
+      padding: 28px 0 36px;
+      text-align: center;
+    }
+
+    h1 {
+      margin: 0 0 34px;
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .measure-clock {
+      position: relative;
+      isolation: isolate;
+      width: min(70vw, 290px);
+      aspect-ratio: 1;
+      margin: 0 auto;
+      border: 1px solid rgba(255,255,255,.34);
+      border-radius: 50%;
+      background: #161616;
+      overflow: visible;
+    }
+
+    /* Four 90-degree count-in wedges. */
+    .countin-quadrant {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: #414141;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 1;
+      transition: opacity 80ms linear;
+    }
+
+    .measure-clock.counting-in .countin-quadrant {
+      opacity: 1;
+    }
+
+    .measure-clock.counting-in .countin-quadrant.done {
+      opacity: 0;
+    }
+
+    .q1 {
+      clip-path: polygon(50% 50%, 50% 0%, 100% 0%, 100% 50%);
+    }
+
+    .q2 {
+      clip-path: polygon(50% 50%, 100% 50%, 100% 100%, 50% 100%);
+    }
+
+    .q3 {
+      clip-path: polygon(50% 50%, 50% 100%, 0% 100%, 0% 50%);
+    }
+
+    .q4 {
+      clip-path: polygon(50% 50%, 0% 50%, 0% 0%, 50% 0%);
+    }
+
+    /* Measure dividers: 1 at 12, then clockwise. */
+    .beat-line {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 1px;
+      height: 50%;
+      background: rgba(255,255,255,.28);
+      transform-origin: 50% 0%;
+      pointer-events: none;
+      z-index: 5;
+      transition: background 70ms linear, box-shadow 70ms linear;
+    }
+
+    .beat-line-1 {
+      transform: rotate(180deg);
+      background: rgba(255,255,255,.34);
+    }
+
+    .beat-line-2 {
+      transform: rotate(270deg);
+    }
+
+    .beat-line-3 {
+      transform: rotate(0deg);
+    }
+
+    .beat-line-4 {
+      transform: rotate(90deg);
+    }
+
+    .beat-line.flash {
+      width: 2px;
+      background: #fff;
+      box-shadow:
+        0 0 7px rgba(255,255,255,.95),
+        0 0 14px rgba(255,255,255,.72);
+    }
+
+    /* Beat 1 also flashes the circular boundary inward. */
+    .measure-clock.downbeat-circle-flash {
+      border-color: rgba(255,255,255,.88);
+      box-shadow:
+        inset 0 0 0 2px rgba(255,255,255,.82),
+        inset 0 0 16px rgba(255,255,255,.72),
+        inset 0 0 30px rgba(255,255,255,.45);
+    }
+
+    /* Sweeping measure hand. Hidden while idle. */
+    .clock-hand {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 5px;
+      height: 50%;
+      background: linear-gradient(
+        to top,
+        rgba(255,255,255,.95) 0%,
+        rgba(255,255,255,.92) 25%,
+        rgba(255,255,255,.72) 70%,
+        rgba(255,255,255,.38) 100%
+      );
+      clip-path: polygon(30% 100%, 70% 100%, 56% 0%, 44% 0%);
+      transform-origin: 50% 100%;
+      transform: translate(-50%, -100%) rotate(0deg);
+      pointer-events: none;
+      z-index: 5;
+      opacity: 0;
+      transition: opacity 70ms linear;
+      will-change: transform;
+    }
+
+    .clock-hand.visible {
+      opacity: 1;
+    }
+
+    /* Voice-Memos-style Record / Stop control. */
+    #recordToggle {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 82px;
+      height: 82px;
+      margin: 0;
+      padding: 0;
+      border: 1px solid rgba(255,255,255,.9);
+      border-radius: 50%;
+      background: #f3f3f5;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      pointer-events: auto;
+      touch-action: manipulation;
+      -webkit-appearance: none;
+      appearance: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .record-symbol {
+      display: block;
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      background: #ff3540;
+    }
+
+    #recordToggle.recording .record-symbol {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+    }
+
+    /* Concentric playback ring. Hidden until a loop exists. */
+    #playbackToggle {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 154px;
+      height: 154px;
+      margin: 0;
+      padding: 0;
+      border: 3px solid #36c46b;
+      border-radius: 50%;
+      background: transparent;
+      z-index: 900;
+      pointer-events: auto;
+      touch-action: manipulation;
+      -webkit-appearance: none;
+      appearance: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #playbackToggle.active {
+      border-color: #5bd982;
+      box-shadow:
+        0 0 0 2px rgba(54,196,107,.18),
+        0 0 14px rgba(54,196,107,.25);
+    }
+
+    #playbackToggle:disabled {
+      display: none;
+    }
+  
+    .title-row {
+      position: relative;
+      margin-bottom: 34px;
+    }
+
+    .title-row h1 {
+      margin: 0;
+    }
+
+    .info-toggle {
+      position: absolute;
+      right: 2px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border: 1px solid rgba(255,255,255,.45);
+      border-radius: 50%;
+      background: transparent;
+      color: rgba(255,255,255,.78);
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      -webkit-appearance: none;
+      appearance: none;
+      touch-action: manipulation;
+    }
+
+    .info-toggle.active {
+      color: #fff;
+      border-color: rgba(255,255,255,.9);
+      background: rgba(255,255,255,.10);
+    }
+
+    .control-help {
+      position: absolute;
+      left: 50%;
+      width: min(76vw, 250px);
+      transform: translateX(-50%);
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(20,20,20,.94);
+      border: 1px solid rgba(255,255,255,.18);
+      color: rgba(255,255,255,.90);
+      font-size: 13px;
+      line-height: 1.3;
+      text-align: center;
+      z-index: 1200;
+      pointer-events: none;
+    }
+
+    .record-help {
+      top: calc(50% - 116px);
+    }
+
+    .playback-help {
+      top: calc(50% + 94px);
+    }
+
+    .control-help[hidden] {
+      display: none;
+    }
+
+  
+    .settings-toggle {
+      position: absolute;
+      left: 2px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border: 1px solid rgba(255,255,255,.45);
+      border-radius: 50%;
+      background: transparent;
+      color: rgba(255,255,255,.78);
+      font-size: 18px;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      -webkit-appearance: none;
+      appearance: none;
+      touch-action: manipulation;
+    }
+
+    .settings-toggle.active {
+      color: #fff;
+      border-color: rgba(255,255,255,.9);
+      background: rgba(255,255,255,.10);
+    }
+
+    .settings-popup {
+      width: min(82vw, 320px);
+      margin: -18px auto 28px;
+      padding: 14px 16px 16px;
+      border: 1px solid rgba(255,255,255,.18);
+      border-radius: 14px;
+      background: rgba(24,24,24,.96);
+    }
+
+    .settings-popup[hidden] {
+      display: none;
+    }
+
+    .tempo-row {
+      display: grid;
+      grid-template-columns: 48px 1fr 48px;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .tempo-step {
+      width: 48px;
+      height: 44px;
+      padding: 0;
+      border: 1px solid rgba(255,255,255,.18);
+      border-radius: 12px;
+      background: rgba(255,255,255,.06);
+      color: #fff;
+      font-size: 28px;
+      line-height: 1;
+      -webkit-appearance: none;
+      appearance: none;
+      touch-action: manipulation;
+    }
+
+    .tempo-value-wrap {
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 7px;
+    }
+
+    .tempo-value {
+      width: 82px;
+      padding: 6px 8px;
+      border: 0;
+      border-radius: 8px;
+      background: rgba(255,255,255,.06);
+      color: #fff;
+      text-align: center;
+      font-size: 28px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      -webkit-appearance: none;
+      appearance: textfield;
+    }
+
+    .tempo-value::-webkit-inner-spin-button,
+    .tempo-value::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .tempo-unit {
+      color: rgba(255,255,255,.60);
+      font-size: 13px;
+      letter-spacing: .04em;
+    }
+
+    .tempo-slider {
+      width: 100%;
+      accent-color: #fff;
+    }
+
+  
+    .settings-popup {
+      position: absolute !important;
+      left: 50% !important;
+      top: 50% !important;
+      transform: translate(-50%, -50%) !important;
+      width: min(82vw, 320px) !important;
+      margin: 0 !important;
+      z-index: 2000 !important;
+      background: rgba(24,24,24,.97) !important;
+      box-shadow: 0 12px 30px rgba(0,0,0,.45);
+    }
+
+    .settings-toggle.active {
+      color: #fff !important;
+      border-color: #fff !important;
+      background: rgba(255,255,255,.18) !important;
+      box-shadow: 0 0 10px rgba(255,255,255,.28);
+    }
+
+
+    .time-signature-section { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.14); }
+    .settings-label { margin-bottom: 9px; color: rgba(255,255,255,.68); font-size: 13px; text-align: center; }
+    .time-signature-choices { display:flex; justify-content:center; gap:6px; flex-wrap:wrap; }
+    .time-signature-choice { min-width:45px; height:36px; padding:0 9px; border:1px solid rgba(255,255,255,.18); border-radius:9px; background:rgba(255,255,255,.05); color:rgba(255,255,255,.72); font-size:15px; }
+    .time-signature-choice.selected { border-color:rgba(255,255,255,.9); background:rgba(255,255,255,.16); color:#fff; }
+
+
+    .loop-length-section {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255,255,255,.14);
+    }
+    .loop-length-choices {
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .loop-length-choice {
+      min-width: 42px;
+      height: 36px;
+      padding: 0 9px;
+      border: 1px solid rgba(255,255,255,.18);
+      border-radius: 9px;
+      background: rgba(255,255,255,.05);
+      color: rgba(255,255,255,.72);
+      font-size: 15px;
+      -webkit-appearance: none;
+      appearance: none;
+      touch-action: manipulation;
+    }
+    .loop-length-choice.selected {
+      border-color: rgba(255,255,255,.9);
+      background: rgba(255,255,255,.16);
+      color: #fff;
+    }
+
+
+    .measure-orbit-dot {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #fff;
+      transform:
+        translate(-50%, -50%)
+        rotate(0deg)
+        translateY(0);
+      transform-origin: 50% calc(50% + var(--orbit-radius, 145px));
+      opacity: 0;
+      z-index: 20;
+      pointer-events: none;
+      will-change: transform;
+      transition:
+        width 90ms ease,
+        height 90ms ease,
+        opacity 90ms linear;
+    }
+
+    .measure-orbit-dot.visible {
+      opacity: 1;
+    }
+
+    .measure-orbit-dot.pulse {
+      width: 15px;
+      height: 15px;
+    }
+
+
+    .measure-orbit-dot {
+      width: 14px !important;
+      height: 14px !important;
+      background: #fff !important;
+      border: 1px solid rgba(0,0,0,.35);
+      box-shadow: 0 0 5px rgba(255,255,255,.75);
+      z-index: 850 !important;
+    }
+
+    .measure-orbit-dot.pulse {
+      width: 19px !important;
+      height: 19px !important;
+      box-shadow: 0 0 9px rgba(255,255,255,.95);
+    }
+
+
+
+
+
+    .import-section {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255,255,255,.14);
+      text-align: center;
+    }
+
+    .import-audio-button {
+      height: 38px;
+      padding: 0 16px;
+      border: 1px solid rgba(255,255,255,.22);
+      border-radius: 10px;
+      background: rgba(255,255,255,.07);
+      color: #fff;
+      font-size: 14px;
+      -webkit-appearance: none;
+      appearance: none;
+      touch-action: manipulation;
+    }
+
+    .import-audio-button:active {
+      background: rgba(255,255,255,.14);
+    }
+
+
+    .settings-popup {
+      top: 18px !important;
+      transform: translateX(-50%) !important;
+      max-height: min(72vh, 520px);
+      overflow-y: auto;
+    }
+
+    .loop-length-stepper {
+      display: grid;
+      grid-template-columns: 48px 78px 48px;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .loop-length-step {
+      width: 48px;
+      height: 40px;
+      padding: 0;
+      border: 1px solid rgba(255,255,255,.18);
+      border-radius: 10px;
+      background: rgba(255,255,255,.06);
+      color: #fff;
+      font-size: 26px;
+      line-height: 1;
+      -webkit-appearance: none;
+      appearance: none;
+      touch-action: manipulation;
+    }
+
+    .loop-length-value {
+      height: 40px;
+      border-radius: 10px;
+      background: rgba(255,255,255,.06);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 20px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .metronome-volume-section {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255,255,255,.14);
+    }
+
+    .metronome-volume-row {
+      display: grid;
+      grid-template-columns: 1fr 48px;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .metronome-volume-slider {
+      width: 100%;
+      accent-color: #fff;
+    }
+
+    .metronome-volume-value {
+      color: rgba(255,255,255,.72);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+
+
+    .import-section {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    #exportAudioButton:disabled {
+      opacity: .35;
+    }
+
+
+    .playback-volume-section {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255,255,255,.14);
+    }
+
+    .playback-volume-row {
+      display: grid;
+      grid-template-columns: 1fr 48px;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .playback-volume-slider {
+      width: 100%;
+      accent-color: #fff;
+    }
+
+    .playback-volume-value {
+      color: rgba(255,255,255,.72);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+
+
+    .measure-ticks {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      pointer-events: none;
+      z-index: 12;
+    }
+
+    .measure-cup {
+      fill: none;
+      stroke: rgba(255,255,255,.62);
+      stroke-width: 1.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      pointer-events: none;
+    }
+
+</style>
+</head>
+
+<body>
+  <main class="app">
+    <div class="title-row">
+      <button id="settingsToggle" type="button" class="settings-toggle" aria-label="Settings" aria-expanded="false">⚙</button>
+      <h1>SimpleLoop</h1>
+      <button id="infoToggle" type="button" class="info-toggle" aria-label="Information" aria-pressed="false">i</button>
+    </div>
+
+    <div id="measureClock" class="measure-clock" aria-label="Measure position">
+      <div id="settingsPopup" class="settings-popup" hidden>
+        <div class="tempo-row">
+          <button id="tempoMinus" type="button" class="tempo-step" aria-label="Decrease tempo">−</button>
+          <div class="tempo-value-wrap">
+            <input id="tempoValue" class="tempo-value" type="number" min="30" max="240" step="1" value="100" inputmode="numeric" aria-label="Tempo in beats per minute">
+            <div class="tempo-unit">BPM</div>
+          </div>
+          <button id="tempoPlus" type="button" class="tempo-step" aria-label="Increase tempo">+</button>
+        </div>
+
+        <input id="tempoSlider" class="tempo-slider" type="range" min="30" max="240" step="1" value="100" aria-label="Tempo">
+
+        <div class="time-signature-section">
+          <div class="settings-label">Time signature</div>
+          <div class="time-signature-choices" role="group" aria-label="Time signature">
+            <button type="button" class="time-signature-choice selected" data-signature="4/4" data-beats="4" data-compound="false">4/4</button>
+            <button type="button" class="time-signature-choice" data-signature="3/4" data-beats="3" data-compound="false">3/4</button>
+            <button type="button" class="time-signature-choice" data-signature="6/8" data-beats="6" data-compound="true">6/8</button>
+            <button type="button" class="time-signature-choice" data-signature="12/8" data-beats="12" data-compound="true">12/8</button>
+            <button type="button" class="time-signature-choice" data-signature="2/4" data-beats="2" data-compound="false">2/4</button>
+          </div>
+        </div>
+        <div class="loop-length-section">
+          <div class="settings-label">Loop length</div>
+
+          <div class="loop-length-stepper" aria-label="Loop length controller">
+            <button id="loopLengthMinus" type="button" class="loop-length-step" aria-label="Decrease loop length">−</button>
+            <div id="loopLengthValue" class="loop-length-value" aria-live="polite">Free</div>
+            <button id="loopLengthPlus" type="button" class="loop-length-step" aria-label="Increase loop length">+</button>
+          </div>
+
+          <div class="loop-length-choices" role="group" aria-label="Loop length presets">
+            <button type="button" class="loop-length-choice selected" data-measures="0">Free</button>
+            <button type="button" class="loop-length-choice" data-measures="1">1</button>
+            <button type="button" class="loop-length-choice" data-measures="2">2</button>
+            <button type="button" class="loop-length-choice" data-measures="4">4</button>
+            <button type="button" class="loop-length-choice" data-measures="8">8</button>
+            <button type="button" class="loop-length-choice" data-measures="12">12</button>
+            <button type="button" class="loop-length-choice" data-measures="16">16</button>
+          </div>
+        </div>
+        <div class="metronome-volume-section">
+          <div class="settings-label">Metronome volume</div>
+          <div class="metronome-volume-row">
+            <input id="metronomeVolume" class="metronome-volume-slider" type="range" min="0" max="100" step="1" value="100" aria-label="Metronome volume">
+            <div id="metronomeVolumeValue" class="metronome-volume-value">100%</div>
+          </div>
+        </div>
+        <div class="playback-volume-section">
+          <div class="settings-label">Playback volume</div>
+          <div class="playback-volume-row">
+            <input id="playbackVolume" class="playback-volume-slider" type="range" min="0" max="200" step="1" value="100" aria-label="Playback volume">
+            <div id="playbackVolumeValue" class="playback-volume-value">100%</div>
+          </div>
+        </div>
+
+        <div class="import-section">
+          <button id="importAudioButton" type="button" class="import-audio-button">Import audio</button>
+          <button id="exportAudioButton" type="button" class="import-audio-button" disabled>Export audio</button>
+          <input id="importAudioInput" type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.mp4,.caf" hidden>
+        </div>
+      </div>
+      <div class="countin-quadrant q1"></div>
+      <div class="countin-quadrant q2"></div>
+      <div class="countin-quadrant q3"></div>
+      <div class="countin-quadrant q4"></div>
+
+      <div class="beat-line beat-line-1"></div>
+      <div class="beat-line beat-line-2"></div>
+      <div class="beat-line beat-line-3"></div>
+      <div class="beat-line beat-line-4"></div>
+      <div class="beat-line beat-line-5"></div>
+      <div class="beat-line beat-line-6"></div>
+      <div class="beat-line beat-line-7"></div>
+      <div class="beat-line beat-line-8"></div>
+      <div class="beat-line beat-line-9"></div>
+      <div class="beat-line beat-line-10"></div>
+      <div class="beat-line beat-line-11"></div>
+      <div class="beat-line beat-line-12"></div>
+
+      <svg id="measureTicks" class="measure-ticks" aria-hidden="true"></svg>
+      <div id="clockHand" class="clock-hand"></div>
+      <div id="measureOrbitDot" class="measure-orbit-dot" aria-hidden="true"></div>
+
+      <button id="playbackToggle" type="button" disabled aria-label="Play loop"></button>
+
+      <button id="recordToggle" type="button" aria-label="Record">
+        <span class="record-symbol"></span>
+      </button>
+
+
+      <div id="recordHelp" class="control-help record-help" hidden></div>
+      <div id="playbackHelp" class="control-help playback-help" hidden></div>
+    </div>
+  </main>
+
+  <script>
+  (() => {
+    'use strict';
+
+    /* ---------- Musical timing ---------- */
+
+    let bpm = 100;
+    let beatsPerMeasure = 4;
+    let currentTimeSignature = '4/4';
+    let fixedLoopMeasures = 0;
+    let metronomeVolumeLevel = 1.0;
+    let autoPlaybackPending = false;
+    let autoStopTimer = null;
+
+    function secondsPerBeat() {
+      return 60 / bpm;
+    }
+
+    function secondsPerMeasure() {
+      return beatsPerMeasure * secondsPerBeat();
+    }
+
+    /* ---------- DOM ---------- */
+
+    const measureClock = document.getElementById('measureClock');
+    const clockHand = document.getElementById('clockHand');
+    const measureOrbitDot = document.getElementById('measureOrbitDot');
+    const measureTicks = document.getElementById('measureTicks');
+    const recordToggle = document.getElementById('recordToggle');
+    const playbackToggle = document.getElementById('playbackToggle');
+    const exportAudioButton = document.getElementById('exportAudioButton');
+    const infoToggle = document.getElementById('infoToggle');
+    const recordHelp = document.getElementById('recordHelp');
+    const playbackHelp = document.getElementById('playbackHelp');
+
+    const settingsToggle = document.getElementById('settingsToggle');
+    const settingsPopup = document.getElementById('settingsPopup');
+    const tempoMinus = document.getElementById('tempoMinus');
+    const tempoPlus = document.getElementById('tempoPlus');
+    const tempoValue = document.getElementById('tempoValue');
+    const tempoSlider = document.getElementById('tempoSlider');
+    const timeSignatureChoices = [...document.querySelectorAll('.time-signature-choice')];
+    const loopLengthChoices = [...document.querySelectorAll('.loop-length-choice')];
+    const loopLengthMinus = document.getElementById('loopLengthMinus');
+    const loopLengthPlus = document.getElementById('loopLengthPlus');
+    const loopLengthValue = document.getElementById('loopLengthValue');
+    const metronomeVolume = document.getElementById('metronomeVolume');
+    const metronomeVolumeValue = document.getElementById('metronomeVolumeValue');
+    const playbackVolume = document.getElementById('playbackVolume');
+    const playbackVolumeValue = document.getElementById('playbackVolumeValue');
+    const importAudioButton = document.getElementById('importAudioButton');
+    const importAudioInput = document.getElementById('importAudioInput');
+
+    const beatLines = [...document.querySelectorAll('.beat-line')];
+    const countinQuadrants = [...document.querySelectorAll('.countin-quadrant')];
+
+    /* ---------- App state ---------- */
+
+    let mode = 'idle'; // idle | countin | armed | recording
+    let helpVisible = false;
+    let settingsVisible = false;
+
+    let audioContext = null;
+
+    let micStream = null;
+    let micPrepared = false;
+    let micPreparePromise = null;
+    let mediaRecorder = null;
+    let recordedChunks = [];
+
+    let loopBuffer = null;
+    let loopSource = null;
+    let playbackGainNode = null;
+    let playbackLimiterNode = null;
+    let playbackVolumeLevel = 1.0;
+
+    let metronomeRunning = false;
+    let metronomeTimer = null;
+    let nextBeatTime = 0;
+
+    let countInBeat = 1;
+    let recordingBeat = 1;
+
+    let clockAnchorTime = null;
+    let clockAnimationFrame = null;
+    let playbackClockRunning = false;
+    let playbackFlashTimer = null;
+    let measureOrbitAnimationFrame = null;
+    let measureOrbitAnchorTime = null;
+    let currentLoopMeasures = 0;
+    let lastMeasureBoundaryIndex = -1;
+    let measureOrbitRunning = false;
+
+    /* ---------- UI state ---------- */
+
+    function updateHelp() {
+      if (!helpVisible) {
+        recordHelp.hidden = true;
+        playbackHelp.hidden = true;
+        return;
+      }
+
+      recordHelp.hidden = false;
+
+      if (loopSource) {
+        recordHelp.textContent = 'Stop playback and return to Record.';
+      } else if (mode === 'recording') {
+        recordHelp.textContent = 'Stop recording now. The loop will trim back to the last complete measure.';
+      } else if (mode === 'countin' || mode === 'armed') {
+        recordHelp.textContent = 'Cancel the count-in and return to Record.';
+      } else {
+        if (fixedLoopMeasures > 0) {
+          recordHelp.textContent =
+            `Start the count-in, record ${fixedLoopMeasures} measure${fixedLoopMeasures === 1 ? '' : 's'}, then play automatically.`;
+        } else {
+          recordHelp.textContent = loopBuffer
+            ? 'Start a new recording and replace the current loop.'
+            : `${beatsPerMeasure}-beat count-in, then recording begins on the next beat 1.`;
+        }
+      }
+
+      if (loopBuffer && !loopSource && mode === 'idle') {
+        playbackHelp.hidden = false;
+        playbackHelp.textContent = 'Play the recorded loop continuously.';
+      } else {
+        playbackHelp.hidden = true;
+      }
+    }
+
+    function setHelpVisible(visible) {
+      helpVisible = visible;
+      infoToggle.classList.toggle('active', helpVisible);
+      infoToggle.setAttribute('aria-pressed', String(helpVisible));
+      updateHelp();
+    }
+
+    function setSettingsVisible(visible) {
+      settingsVisible = visible;
+      settingsPopup.hidden = !settingsVisible;
+      settingsToggle.classList.toggle('active', settingsVisible);
+      settingsToggle.setAttribute('aria-expanded', String(settingsVisible));
+    }
+
+    function clampTempo(value) {
+      return Math.max(30, Math.min(240, Math.round(Number(value) || 100)));
+    }
+
+    function setTempo(value) {
+      bpm = clampTempo(value);
+      tempoValue.value = bpm;
+      tempoSlider.value = bpm;
+
+      /*
+        If the metronome is currently running, let the next scheduled beat finish
+        and then continue at the new tempo from that point.
+      */
+      if (metronomeRunning && audioContext) {
+        nextBeatTime = audioContext.currentTime + secondsPerBeat();
+      }
+    }
+
+    function setTimeSignature(signature, beats) {
+      currentTimeSignature = signature;
+      beatsPerMeasure = Number(beats);
+
+      timeSignatureChoices.forEach(button => {
+        button.classList.toggle('selected', button.dataset.signature === currentTimeSignature);
+      });
+
+      beatLines.forEach((line, index) => {
+        if (index < beatsPerMeasure) {
+          line.style.display = 'block';
+          line.style.transform = `rotate(${180 + index * 360 / beatsPerMeasure}deg)`;
+        } else {
+          line.style.display = 'none';
+        }
+      });
+
+      // Progressive quadrant shading remains a 4/4-specific count-in treatment.
+      countinQuadrants.forEach(q => {
+        q.style.visibility = currentTimeSignature === '4/4' ? 'visible' : 'hidden';
+      });
+    }
+
+
+    function renderMeasureTicks() {
+      measureTicks.innerHTML = '';
+
+      if (fixedLoopMeasures <= 0) {
+        measureTicks.style.display = 'none';
+        return;
+      }
+
+      measureTicks.style.display = 'block';
+
+      const size = measureClock.clientWidth;
+      const R = size / 2;
+
+      measureTicks.setAttribute('viewBox', `0 0 ${size} ${size}`);
+
+      /*
+        Each static marker is an inward-facing shallow cup.
+        The cup endpoints sit just inside the outer rim so the join reads
+        smoothly rather than as two strokes colliding.
+      */
+      const dotDiameter = 14;
+      const cupRadius = dotDiameter / 2;
+      const cupArcDegrees = 150;
+      const endpointInset = 0.8;
+
+      const chordLength =
+        2 * cupRadius * Math.sin((cupArcDegrees / 2) * Math.PI / 180);
+
+      const boundaryRadius = R - endpointInset;
+
+      const halfBoundaryAngle =
+        Math.asin(Math.min(1, chordLength / (2 * boundaryRadius)));
+
+      for (let i = 0; i < fixedLoopMeasures; i++) {
+        const theta = i * (2 * Math.PI / fixedLoopMeasures);
+
+        const a1 = theta - halfBoundaryAngle;
+        const a2 = theta + halfBoundaryAngle;
+
+        // Endpoints lie just inside the main circumference for a cleaner join.
+        const x1 = R + Math.sin(a1) * boundaryRadius;
+        const y1 = R - Math.cos(a1) * boundaryRadius;
+        const x2 = R + Math.sin(a2) * boundaryRadius;
+        const y2 = R - Math.cos(a2) * boundaryRadius;
+
+        const path = document.createElementNS(
+          'http://www.w3.org/2000/svg',
+          'path'
+        );
+
+        // Original, correct inward-facing orientation.
+        path.setAttribute(
+          'd',
+          `M ${x1} ${y1} A ${cupRadius} ${cupRadius} 0 0 0 ${x2} ${y2}`
+        );
+        path.setAttribute('class', 'measure-cup');
+
+        measureTicks.appendChild(path);
+      }
+    }
+
+    function setLoopLength(measures) {
+      let value = Number(measures);
+
+      if (!Number.isFinite(value)) value = 0;
+      value = Math.max(0, Math.round(value));
+
+      fixedLoopMeasures = value;
+
+      loopLengthValue.textContent =
+        fixedLoopMeasures === 0 ? 'Free' : String(fixedLoopMeasures);
+
+      loopLengthChoices.forEach(button => {
+        button.classList.toggle(
+          'selected',
+          Number(button.dataset.measures) === fixedLoopMeasures
+        );
+      });
+
+      renderMeasureTicks();
+      updateHelp();
+    }
+
+    function clearAutoStopTimer() {
+      if (autoStopTimer) {
+        clearTimeout(autoStopTimer);
+        autoStopTimer = null;
+      }
+    }
+
+    function showRecord() {
+      recordToggle.classList.remove('recording');
+      recordToggle.setAttribute('aria-label', 'Record');
+      updateHelp();
+    }
+
+    function showStop(label = 'Stop recording') {
+      recordToggle.classList.add('recording');
+      recordToggle.setAttribute('aria-label', label);
+      updateHelp();
+    }
+
+    function updateOrbitRadius() {
+      const radius = measureClock.clientWidth / 2;
+      measureOrbitDot.style.setProperty('--orbit-radius', `${radius}px`);
+    }
+
+    function showMeasureOrbitDot() {
+      updateOrbitRadius();
+      measureOrbitDot.classList.add('visible');
+    }
+
+    function hideMeasureOrbitDot() {
+      measureOrbitDot.classList.remove('visible');
+      measureOrbitDot.classList.remove('pulse');
+    }
+
+    function pulseMeasureOrbitDot() {
+      measureOrbitDot.classList.add('pulse');
+      setTimeout(() => {
+        measureOrbitDot.classList.remove('pulse');
+      }, 150);
+    }
+
+    function stopMeasureOrbit() {
+      measureOrbitRunning = false;
+
+      if (measureOrbitAnimationFrame) {
+        cancelAnimationFrame(measureOrbitAnimationFrame);
+      }
+
+      measureOrbitAnimationFrame = null;
+      measureOrbitAnchorTime = null;
+      lastMeasureBoundaryIndex = -1;
+      hideMeasureOrbitDot();
+    exportAudioButton.disabled = true;
+    }
+
+    function startMeasureOrbit(anchorAudioTime, measureCount) {
+      if (!audioContext || !measureCount || measureCount < 1) {
+        stopMeasureOrbit();
+        return;
+      }
+
+      stopMeasureOrbit();
+
+      currentLoopMeasures = measureCount;
+      measureOrbitAnchorTime = anchorAudioTime;
+      lastMeasureBoundaryIndex = -1;
+      measureOrbitRunning = true;
+
+      showMeasureOrbitDot();
+
+      const animate = () => {
+        if (
+          !audioContext ||
+          measureOrbitAnchorTime == null ||
+          !measureOrbitRunning
+        ) {
+          measureOrbitAnimationFrame = null;
+          return;
+        }
+
+        const elapsed = Math.max(
+          0,
+          audioContext.currentTime - measureOrbitAnchorTime
+        );
+
+        const measureDuration = secondsPerMeasure();
+        const loopDuration = currentLoopMeasures * measureDuration;
+
+        const phase = elapsed % loopDuration;
+        const degrees = (phase / loopDuration) * 360;
+
+        // Dot center follows the outer circumference:
+        // half inside the circle, half outside.
+        const radius = measureClock.clientWidth / 2;
+        const angle = degrees * Math.PI / 180;
+
+        const centerX = measureClock.clientWidth / 2;
+        const centerY = measureClock.clientHeight / 2;
+
+        const x = centerX + Math.sin(angle) * radius;
+        const y = centerY - Math.cos(angle) * radius;
+
+        measureOrbitDot.style.left = `${x}px`;
+        measureOrbitDot.style.top = `${y}px`;
+        measureOrbitDot.style.transform = 'translate(-50%, -50%)';
+
+        const measureIndex =
+          Math.floor(phase / measureDuration);
+
+        if (measureIndex !== lastMeasureBoundaryIndex) {
+          lastMeasureBoundaryIndex = measureIndex;
+          pulseMeasureOrbitDot();
+        }
+
+        measureOrbitAnimationFrame = requestAnimationFrame(animate);
+      };
+
+      measureOrbitAnimationFrame = requestAnimationFrame(animate);
+    }
+
+    function showClockHand() {
+      clockHand.classList.add('visible');
+    }
+
+    function hideClockHand() {
+      clockHand.classList.remove('visible');
+    }
+
+    function resetCountinVisual() {
+      countinQuadrants.forEach(q => q.classList.remove('done'));
+    }
+
+    function startCountinVisual() {
+      resetCountinVisual();
+      measureClock.classList.add('counting-in');
+    }
+
+    function completeCountinQuadrant(index) {
+      countinQuadrants[index]?.classList.add('done');
+    }
+
+    function stopCountinVisual() {
+      measureClock.classList.remove('counting-in');
+      resetCountinVisual();
+    }
+
+    /* ---------- Web Audio ---------- */
+
+    async function ensureAudioContext() {
+      if (!audioContext) {
+        const AudioContextClass =
+          window.AudioContext || window.webkitAudioContext;
+
+        if (!AudioContextClass) {
+          throw new Error('Web Audio is not available.');
+        }
+
+        audioContext = new AudioContextClass();
+      }
+
+      if (audioContext.state === 'suspended') {
+        await audioContext.resume();
+      }
+    }
+
+    /* ---------- Metronome ---------- */
+
+    function playClick(time) {
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+
+      oscillator.frequency.value = 850;
+
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.exponentialRampToValueAtTime(
+        Math.max(0.0001, 0.27 * metronomeVolumeLevel),
+        time + 0.002
+      );
+      gain.gain.exponentialRampToValueAtTime(
+        0.0001,
+        time + 0.055
+      );
+
+      oscillator.connect(gain);
+      gain.connect(audioContext.destination);
+
+      oscillator.start(time);
+      oscillator.stop(time + 0.065);
+    }
+
+    function flashBeat(beatNumber, delayMs = 0) {
+      setTimeout(() => {
+        const line = beatLines[(beatNumber - 1) % beatsPerMeasure];
+        if (!line) return;
+
+        if (beatNumber === 1) {
+          measureClock.classList.add('downbeat-circle-flash');
+        }
+
+        line.classList.add('flash');
+
+        setTimeout(() => {
+          line.classList.remove('flash');
+
+          if (beatNumber === 1) {
+            measureClock.classList.remove('downbeat-circle-flash');
+          }
+        }, beatNumber === 1 ? 230 : 170);
+      }, Math.max(0, delayMs));
+    }
+
+    function scheduleVisualAtBeat(scheduledTime, fn) {
+      const delayMs = Math.max(
+        0,
+        (scheduledTime - audioContext.currentTime) * 1000
+      );
+
+      setTimeout(fn, delayMs);
+    }
+
+    async function handleMetronomeBeat(scheduledTime) {
+      const delayMs = Math.max(
+        0,
+        (scheduledTime - audioContext.currentTime) * 1000
+      );
+
+      if (mode === 'countin') {
+        const thisBeat = countInBeat;
+
+        flashBeat(thisBeat, delayMs);
+
+        scheduleVisualAtBeat(scheduledTime, () => {
+          if (thisBeat === 1) {
+            hideClockHand();
+
+            setTimeout(() => {
+              if (mode === 'countin' || mode === 'armed') {
+                showClockHand();
+              }
+            }, 120);
+          }
+
+          if (thisBeat === 2) completeCountinQuadrant(0);
+          if (thisBeat === 3) completeCountinQuadrant(1);
+          if (thisBeat === 4) completeCountinQuadrant(2);
+        });
+
+        if (countInBeat === beatsPerMeasure) {
+          mode = 'armed';
+        } else {
+          countInBeat += 1;
+        }
+
+        return;
+      }
+
+      if (mode === 'armed') {
+        flashBeat(1, delayMs);
+
+        scheduleVisualAtBeat(scheduledTime, () => {
+          completeCountinQuadrant(3);
+          stopCountinVisual();
+          showClockHand();
+          startClock(scheduledTime);
+        });
+
+        const startDelayMs = Math.max(
+          0,
+          (scheduledTime - audioContext.currentTime) * 1000
+        );
+
+        setTimeout(() => {
+          beginActualRecording().catch(handleRecordingStartFailure);
+        }, startDelayMs);
+
+        return;
+      }
+
+      if (mode === 'recording') {
+        recordingBeat = (recordingBeat % beatsPerMeasure) + 1;
+        flashBeat(recordingBeat, delayMs);
+      }
+    }
+
+    function scheduleMetronome() {
+      if (!metronomeRunning) return;
+
+      const now = audioContext.currentTime;
+
+      while (nextBeatTime < now + 0.12) {
+        playClick(nextBeatTime);
+        handleMetronomeBeat(nextBeatTime);
+        nextBeatTime += secondsPerBeat();
+      }
+
+      metronomeTimer = setTimeout(scheduleMetronome, 20);
+    }
+
+    async function startMetronome() {
+      await ensureAudioContext();
+
+      if (metronomeRunning) return;
+
+      metronomeRunning = true;
+      nextBeatTime = audioContext.currentTime + 0.08;
+
+      startClock(nextBeatTime);
+      scheduleMetronome();
+    }
+
+    function stopMetronome() {
+      metronomeRunning = false;
+
+      if (metronomeTimer) {
+        clearTimeout(metronomeTimer);
+        metronomeTimer = null;
+      }
+
+      beatLines.forEach(line => line.classList.remove('flash'));
+      measureClock.classList.remove('downbeat-circle-flash');
+
+      stopClock();
+    }
+
+    /* ---------- Measure clock ---------- */
+
+    function startClock(anchorAudioTime) {
+      clockAnchorTime = anchorAudioTime;
+
+      if (clockAnimationFrame) {
+        cancelAnimationFrame(clockAnimationFrame);
+      }
+
+      const animate = () => {
+        if (
+          !audioContext ||
+          clockAnchorTime == null ||
+          (!metronomeRunning && !playbackClockRunning)
+        ) {
+          clockAnimationFrame = null;
+          return;
+        }
+
+        const elapsed = audioContext.currentTime - clockAnchorTime;
+        const phase =
+          ((elapsed % secondsPerMeasure()) + secondsPerMeasure()) %
+          secondsPerMeasure();
+
+        const degrees = (phase / secondsPerMeasure()) * 360;
+
+        clockHand.style.transform =
+          `translate(-50%, -100%) rotate(${degrees}deg)`;
+
+        clockAnimationFrame = requestAnimationFrame(animate);
+      };
+
+      clockAnimationFrame = requestAnimationFrame(animate);
+    }
+
+    function stopClock() {
+      if (clockAnimationFrame) {
+        cancelAnimationFrame(clockAnimationFrame);
+      }
+
+      clockAnimationFrame = null;
+      clockAnchorTime = null;
+      playbackClockRunning = false;
+      hideClockHand();
+    }
+
+    /* ---------- Microphone capture ---------- */
+
+    async function prepareMicOnLaunch() {
+      if (micPrepared && micStream) return micStream;
+      if (micPreparePromise) return micPreparePromise;
+
+      micPreparePromise = (async () => {
+        try {
+          const prepared = await acquireMic();
+          micPrepared = true;
+          return prepared;
+        } catch (error) {
+          /*
+            Some iOS/WebKit contexts may not allow getUserMedia until a user
+            gesture occurs. In that case we simply defer acquisition to the
+            Record tap; recording itself never starts here.
+          */
+          console.warn('Launch microphone preparation was deferred:', error);
+          micPrepared = false;
+          return null;
+        } finally {
+          micPreparePromise = null;
+        }
+      })();
+
+      return micPreparePromise;
+    }
+
+    async function acquireMic() {
+      if (micStream) return micStream;
+
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('Microphone access is not available.');
+      }
+
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false
+        }
+      });
+
+      return micStream;
+    }
+
+    function releaseMic() {
+      if (!micStream) {
+        micPrepared = false;
+        return;
+      }
+
+      micStream.getTracks().forEach(track => track.stop());
+      micStream = null;
+      micPrepared = false;
+    }
+
+    function recorderOptions() {
+      const types = [
+        'audio/mp4',
+        'audio/webm;codecs=opus',
+        'audio/webm'
+      ];
+
+      for (const mimeType of types) {
+        if (window.MediaRecorder?.isTypeSupported?.(mimeType)) {
+          return { mimeType };
+        }
+      }
+
+      return {};
+    }
+
+    function audioBufferToWavBlob(buffer) {
+      const channels = buffer.numberOfChannels;
+      const sampleRate = buffer.sampleRate;
+      const frames = buffer.length;
+      const bytesPerSample = 2;
+      const blockAlign = channels * bytesPerSample;
+      const dataSize = frames * blockAlign;
+
+      const arrayBuffer = new ArrayBuffer(44 + dataSize);
+      const view = new DataView(arrayBuffer);
+
+      const writeString = (offset, text) => {
+        for (let i = 0; i < text.length; i++) {
+          view.setUint8(offset + i, text.charCodeAt(i));
+        }
+      };
+
+      writeString(0, 'RIFF');
+      view.setUint32(4, 36 + dataSize, true);
+      writeString(8, 'WAVE');
+      writeString(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, channels, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * blockAlign, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, 16, true);
+      writeString(36, 'data');
+      view.setUint32(40, dataSize, true);
+
+      let offset = 44;
+
+      for (let i = 0; i < frames; i++) {
+        for (let channel = 0; channel < channels; channel++) {
+          let sample = buffer.getChannelData(channel)[i];
+          sample = Math.max(-1, Math.min(1, sample));
+
+          view.setInt16(
+            offset,
+            sample < 0 ? sample * 0x8000 : sample * 0x7fff,
+            true
+          );
+
+          offset += 2;
+        }
+      }
+
+      return new Blob([arrayBuffer], { type: 'audio/wav' });
+    }
+
+    function loopFileName() {
+      const signature = currentTimeSignature.replace('/', '-');
+      const measures = currentLoopMeasures || fixedLoopMeasures || 'free';
+      return `SimpleLoop-${bpm}bpm-${signature}-${measures}measures.wav`;
+    }
+
+    async function saveOrShareLoop() {
+      if (!loopBuffer) return;
+
+      const blob = audioBufferToWavBlob(loopBuffer);
+      const fileName = loopFileName();
+      const file = new File([blob], fileName, { type: 'audio/wav' });
+
+      /*
+        First try the native iOS share sheet directly.
+        Do not require navigator.canShare(), because embedded viewers such as
+        Dropbox Preview can report that unreliably.
+      */
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: 'SimpleLoop'
+          });
+          return;
+        } catch (error) {
+          /*
+            AbortError usually means the user cancelled. Other failures mean
+            this preview environment probably does not support file sharing.
+          */
+          if (error?.name === 'AbortError') {
+            return;
+          }
+
+          console.warn('Native file sharing unavailable:', error);
+        }
+      }
+
+      /*
+        Dropbox Preview does not reliably honor the HTML download attribute
+        for Blob URLs; it can save them as text. Instead, open the WAV itself
+        as an audio document. iOS/Safari can then recognize the media type and
+        expose its normal Share / Save to Files controls.
+      */
+      const url = URL.createObjectURL(
+        new Blob([blob], { type: 'audio/wav' })
+      );
+
+      const opened = window.open(url, '_blank');
+
+      if (!opened) {
+        /*
+          If the embedded preview blocks a new tab, navigate the current view
+          to the WAV. This is preferable to producing a mislabeled text file.
+        */
+        window.location.href = url;
+      }
+
+      /*
+        Keep the Blob URL alive long enough for the new view to load.
+      */
+      setTimeout(() => {
+        URL.revokeObjectURL(url);
+      }, 60000);
+    }
+
+    /* ---------- Recording processing ---------- */
+
+    function normalizeBuffer(buffer, targetPeak = 0.8912509381) {
+      let peak = 0;
+
+      for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+        const data = buffer.getChannelData(channel);
+
+        for (let i = 0; i < data.length; i++) {
+          peak = Math.max(peak, Math.abs(data[i]));
+        }
+      }
+
+      if (!peak || peak >= targetPeak) {
+        return buffer;
+      }
+
+      const gain = targetPeak / peak;
+
+      const normalized = audioContext.createBuffer(
+        buffer.numberOfChannels,
+        buffer.length,
+        buffer.sampleRate
+      );
+
+      for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+        const source = buffer.getChannelData(channel);
+        const destination = normalized.getChannelData(channel);
+
+        for (let i = 0; i < source.length; i++) {
+          destination[i] = source[i] * gain;
+        }
+      }
+
+      return normalized;
+    }
+
+    function fitDecodedBufferToCurrentSettings(decoded) {
+      let keptMeasures;
+      let targetDuration;
+
+      if (fixedLoopMeasures > 0) {
+        keptMeasures = fixedLoopMeasures;
+        targetDuration = keptMeasures * secondsPerMeasure();
+      } else {
+        const fullMeasures = Math.floor(
+          decoded.duration / secondsPerMeasure()
+        );
+
+        keptMeasures = Math.max(1, fullMeasures);
+
+        /*
+          In Free mode, trim back to the last complete measure when possible.
+          If the file is shorter than one complete measure, keep the available
+          audio rather than padding a large amount of silence.
+        */
+        targetDuration = fullMeasures >= 1
+          ? keptMeasures * secondsPerMeasure()
+          : decoded.duration;
+      }
+
+      const targetFrames = Math.max(
+        1,
+        Math.round(targetDuration * decoded.sampleRate)
+      );
+
+      const prepared = audioContext.createBuffer(
+        decoded.numberOfChannels,
+        targetFrames,
+        decoded.sampleRate
+      );
+
+      const copyFrames = Math.min(decoded.length, targetFrames);
+
+      for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+        prepared.copyToChannel(
+          decoded.getChannelData(channel).subarray(0, copyFrames),
+          channel,
+          0
+        );
+      }
+
+      return {
+        buffer: normalizeBuffer(prepared),
+        measures: keptMeasures
+      };
+    }
+
+    async function importAudioFile(file) {
+      if (!file) return;
+
+      await ensureAudioContext();
+
+      stopLoopPlayback();
+      stopMeasureOrbit();
+
+      const bytes = await file.arrayBuffer();
+      const decoded = await audioContext.decodeAudioData(bytes.slice(0));
+      const processed = fitDecodedBufferToCurrentSettings(decoded);
+
+      loopBuffer = processed.buffer;
+      currentLoopMeasures = processed.measures;
+
+      playbackToggle.disabled = false;
+      exportAudioButton.disabled = false;
+
+      mode = 'idle';
+      showRecord();
+      hideClockHand();
+      updateHelp();
+
+      setSettingsVisible(false);
+    }
+
+    async function processRecording(rawBlob) {
+      await ensureAudioContext();
+
+      const bytes = await rawBlob.arrayBuffer();
+      const decoded = await audioContext.decodeAudioData(bytes.slice(0));
+
+      return fitDecodedBufferToCurrentSettings(decoded);
+    }
+
+    async function beginActualRecording() {
+      const mic = await acquireMic();
+
+      recordedChunks = [];
+
+      mediaRecorder = new MediaRecorder(mic, recorderOptions());
+
+      mediaRecorder.ondataavailable = event => {
+        if (event.data?.size) {
+          recordedChunks.push(event.data);
+        }
+      };
+
+      mediaRecorder.onstop = async () => {
+        const mimeType = mediaRecorder.mimeType || 'audio/mp4';
+        const rawBlob = new Blob(recordedChunks, { type: mimeType });
+
+        /*
+          Releasing the mic here is important on iPhone:
+          it restores normal playback volume/routing before the loop is played.
+        */
+        releaseMic();
+        stopMetronome();
+        stopMeasureOrbit();
+
+        mode = 'idle';
+        showRecord();
+
+        try {
+          const processed = await processRecording(rawBlob);
+          loopBuffer = processed.buffer;
+          currentLoopMeasures = processed.measures;
+          playbackToggle.disabled = false;
+          exportAudioButton.disabled = false;
+          updateHelp();
+
+          if (autoPlaybackPending && loopBuffer) {
+            autoPlaybackPending = false;
+            await startLoopPlayback();
+          }
+        } catch (error) {
+          console.error('Could not prepare recording:', error);
+          loopBuffer = null;
+          currentLoopMeasures = 0;
+          playbackToggle.disabled = true;
+          exportAudioButton.disabled = true;
+          autoPlaybackPending = false;
+          updateHelp();
+        }
+      };
+
+      mediaRecorder.start();
+
+      recordingBeat = 1;
+      mode = 'recording';
+
+      showStop();
+      updateHelp();
+      playbackToggle.disabled = true;
+
+      clearAutoStopTimer();
+
+      if (fixedLoopMeasures > 0) {
+        startMeasureOrbit(audioContext.currentTime, fixedLoopMeasures);
+      }
+
+      if (fixedLoopMeasures > 0) {
+        const durationMs =
+          fixedLoopMeasures * secondsPerMeasure() * 1000;
+
+        autoStopTimer = setTimeout(() => {
+          autoStopTimer = null;
+
+          if (mediaRecorder?.state === 'recording') {
+            autoPlaybackPending = true;
+            mediaRecorder.stop();
+          }
+        }, durationMs);
+      }
+    }
+
+    function handleRecordingStartFailure(error) {
+      console.error('Recording could not start:', error);
+
+      mode = 'idle';
+      clearAutoStopTimer();
+      autoPlaybackPending = false;
+      stopCountinVisual();
+      stopMetronome();
+      releaseMic();
+      showRecord();
+    }
+
+    /* ---------- Gapless loop playback ---------- */
+
+    function stopPlaybackFlashes() {
+      if (playbackFlashTimer) {
+        clearTimeout(playbackFlashTimer);
+        playbackFlashTimer = null;
+      }
+
+      beatLines.forEach(line => line.classList.remove('flash'));
+      measureClock.classList.remove('downbeat-circle-flash');
+    }
+
+    function schedulePlaybackFlashes(anchorTime) {
+      stopPlaybackFlashes();
+
+      const scheduleNext = () => {
+        if (!loopSource || !playbackClockRunning || !audioContext) {
+          return;
+        }
+
+        const now = audioContext.currentTime;
+        const elapsed = now - anchorTime;
+
+        const nextBeatIndex = Math.max(
+          0,
+          Math.ceil(elapsed / secondsPerBeat())
+        );
+
+        const nextBeatTime =
+          anchorTime + nextBeatIndex * secondsPerBeat();
+
+        const beatNumber =
+          (nextBeatIndex % beatsPerMeasure) + 1;
+
+        const delayMs = Math.max(
+          0,
+          (nextBeatTime - now) * 1000
+        );
+
+        playbackFlashTimer = setTimeout(() => {
+          if (!loopSource || !playbackClockRunning) return;
+
+          flashBeat(beatNumber);
+          scheduleNext();
+        }, delayMs);
+      };
+
+      scheduleNext();
+    }
+
+    function stopLoopPlayback() {
+      if (loopSource) {
+        try {
+          loopSource.stop();
+        } catch (_) {}
+
+        try {
+          loopSource.disconnect();
+        } catch (_) {}
+
+        loopSource = null;
+      }
+
+      if (playbackGainNode) {
+        try {
+          playbackGainNode.disconnect();
+        } catch (_) {}
+        playbackGainNode = null;
+      }
+
+      if (playbackLimiterNode) {
+        try {
+          playbackLimiterNode.disconnect();
+        } catch (_) {}
+        playbackLimiterNode = null;
+      }
+
+      playbackClockRunning = false;
+      stopPlaybackFlashes();
+      stopMeasureOrbit();
+      playbackToggle.classList.remove('active');
+
+      showRecord();
+      updateHelp();
+
+      if (!metronomeRunning) {
+        stopClock();
+      }
+    }
+
+    async function startLoopPlayback() {
+      if (!loopBuffer) return;
+
+      await ensureAudioContext();
+      stopLoopPlayback();
+
+      const source = audioContext.createBufferSource();
+
+      source.buffer = loopBuffer;
+      source.loop = true;
+      source.loopStart = 0;
+      source.loopEnd = loopBuffer.duration;
+
+      /*
+        Playback boost + limiter:
+        100% = unity gain (the previous playback level).
+        200% = 2x amplitude before limiting.
+      */
+      playbackGainNode = audioContext.createGain();
+      playbackGainNode.gain.value = playbackVolumeLevel;
+
+      playbackLimiterNode = audioContext.createDynamicsCompressor();
+      playbackLimiterNode.threshold.value = -2.0;
+      playbackLimiterNode.knee.value = 0;
+      playbackLimiterNode.ratio.value = 20;
+      playbackLimiterNode.attack.value = 0.003;
+      playbackLimiterNode.release.value = 0.12;
+
+      source.connect(playbackGainNode);
+      playbackGainNode.connect(playbackLimiterNode);
+      playbackLimiterNode.connect(audioContext.destination);
+
+      const startAt = audioContext.currentTime + 0.03;
+      source.start(startAt);
+
+      loopSource = source;
+
+      playbackClockRunning = true;
+      showClockHand();
+      startClock(startAt);
+      schedulePlaybackFlashes(startAt);
+      startMeasureOrbit(startAt, currentLoopMeasures);
+
+      playbackToggle.classList.add('active');
+      showStop('Stop playback');
+      updateHelp();
+    }
+
+    /* ---------- Controls ---------- */
+
+    infoToggle.addEventListener('click', () => {
+      setHelpVisible(!helpVisible);
+    });
+
+    settingsToggle.addEventListener('click', () => {
+      setSettingsVisible(!settingsVisible);
+    });
+
+    tempoMinus.addEventListener('click', () => {
+      setTempo(bpm - 1);
+    });
+
+    tempoPlus.addEventListener('click', () => {
+      setTempo(bpm + 1);
+    });
+
+    tempoSlider.addEventListener('input', () => {
+      setTempo(tempoSlider.value);
+    });
+
+    tempoValue.addEventListener('change', () => {
+      setTempo(tempoValue.value);
+    });
+
+    tempoValue.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        tempoValue.blur();
+        setTempo(tempoValue.value);
+      }
+    });
+
+    timeSignatureChoices.forEach(button => {
+      button.addEventListener('click', () => {
+        setTimeSignature(button.dataset.signature, button.dataset.beats);
+      });
+    });
+
+    loopLengthChoices.forEach(button => {
+      button.addEventListener('click', () => {
+        setLoopLength(button.dataset.measures);
+      });
+    });
+
+    loopLengthMinus.addEventListener('click', () => {
+      if (fixedLoopMeasures === 0) return;
+      setLoopLength(Math.max(0, fixedLoopMeasures - 1));
+    });
+
+    loopLengthPlus.addEventListener('click', () => {
+      setLoopLength(fixedLoopMeasures === 0 ? 1 : fixedLoopMeasures + 1);
+    });
+
+    metronomeVolume.addEventListener('input', () => {
+      const value = Math.max(0, Math.min(100, Number(metronomeVolume.value)));
+      metronomeVolumeLevel = value / 100;
+      metronomeVolumeValue.textContent = `${Math.round(value)}%`;
+    });
+
+    playbackVolume.addEventListener('input', () => {
+      const value = Math.max(0, Math.min(200, Number(playbackVolume.value)));
+      playbackVolumeLevel = value / 100;
+      playbackVolumeValue.textContent = `${Math.round(value)}%`;
+
+      if (playbackGainNode && audioContext) {
+        playbackGainNode.gain.setTargetAtTime(
+          playbackVolumeLevel,
+          audioContext.currentTime,
+          0.015
+        );
+      }
+    });
+
+    importAudioButton.addEventListener('click', () => {
+      importAudioInput.value = '';
+      importAudioInput.click();
+    });
+
+    importAudioInput.addEventListener('change', async () => {
+      const file = importAudioInput.files?.[0];
+      if (!file) return;
+
+      try {
+        await importAudioFile(file);
+      } catch (error) {
+        console.error('Import failed:', error);
+      }
+    });
+
+    recordToggle.addEventListener('click', async () => {
+      /* Center Stop ends loop playback. */
+      if (loopSource) {
+        stopLoopPlayback();
+        return;
+      }
+
+      /* Center Stop ends recording immediately. */
+      if (mode === 'recording') {
+        clearAutoStopTimer();
+        autoPlaybackPending = false;
+
+        if (mediaRecorder?.state === 'recording') {
+          mediaRecorder.stop();
+        }
+        return;
+      }
+
+      /* Center Stop cancels the count-in. */
+      if (mode === 'countin' || mode === 'armed') {
+        mode = 'idle';
+        clearAutoStopTimer();
+        autoPlaybackPending = false;
+        stopCountinVisual();
+        stopMetronome();
+        releaseMic();
+        showRecord();
+        return;
+      }
+
+      try {
+        setSettingsVisible(false);
+        stopLoopPlayback();
+
+        /* A new take implicitly replaces the previous loop. */
+        stopMeasureOrbit();
+        loopBuffer = null;
+        currentLoopMeasures = 0;
+        playbackToggle.disabled = true;
+        exportAudioButton.disabled = true;
+        updateHelp();
+
+        mode = 'countin';
+        countInBeat = 1;
+        updateHelp();
+
+        hideClockHand();
+        startCountinVisual();
+        showStop('Cancel count-in');
+
+        /*
+          Acquire the mic during the user's tap. The count-in begins only after
+          permission/input is available, avoiding an extra click before beat 1.
+        */
+        if (!micStream) {
+          await acquireMic();
+          micPrepared = true;
+        }
+
+        await startMetronome();
+      } catch (error) {
+        handleRecordingStartFailure(error);
+      }
+    });
+
+    exportAudioButton.addEventListener('click', async () => {
+      if (!loopBuffer) return;
+
+      try {
+        await saveOrShareLoop();
+      } catch (error) {
+        console.error('Export failed:', error);
+      }
+    });
+
+    playbackToggle.addEventListener('click', async () => {
+      if (!loopBuffer || loopSource) return;
+
+      try {
+        setSettingsVisible(false);
+        await startLoopPlayback();
+      } catch (error) {
+        console.error('Playback could not start:', error);
+        stopLoopPlayback();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (measureOrbitDot.classList.contains('visible')) {
+        updateOrbitRadius();
+      }
+
+      renderMeasureTicks();
+    });
+
+    /* ---------- Initial state ---------- */
+
+    showRecord();
+    hideClockHand();
+    hideMeasureOrbitDot();
+    setHelpVisible(false);
+    setSettingsVisible(false);
+    setTempo(100);
+    setTimeSignature('4/4', 4);
+    setLoopLength(0);
+    metronomeVolume.value = 100;
+    metronomeVolumeLevel = 1.0;
+    metronomeVolumeValue.textContent = '100%';
+    playbackVolume.value = 100;
+    playbackVolumeLevel = 1.0;
+    playbackVolumeValue.textContent = '100%';
+
+    // Request/prepare microphone access on launch. This does not start recording.
+    prepareMicOnLaunch();
+  })();
+  </script>
+</body>
+</html>
